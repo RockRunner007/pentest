@@ -1,0 +1,34 @@
+name: Dependabot auto-merge
+
+# Merges small updates from Dependabot once the required tests pass.
+# Dependabot lists the size of every update in its commit message. Major versions
+# and GitHub Actions updates still need a person.
+on: pull_request
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'dependabot/pip/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge small updates when tests pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          message=$(gh pr view "$PR_URL" --json commits --jq '.commits[].messageBody')
+          updates=$(grep -c 'dependency-name:' <<< "$message" || true)
+          small=$(grep -cE 'update-type: version-update:semver-(minor|patch)$' <<< "$message" || true)
+          if [ "$updates" -gt 0 ] && [ "$updates" -eq "$small" ]; then
+            gh pr merge --auto --squash "$PR_URL"
+          else
+            echo "Not only small updates, so this one waits for a person."
+          fi
